@@ -1,0 +1,15 @@
+name: C++ and Python checks
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: bash scripts/build.sh
+      - run: ctest --test-dir build --output-on-failure
+      - run: python -m compileall -q gui scripts tests
+      - run: python -m pip install -r requirements.txt
+      - run: python tests/test_streamlit.py

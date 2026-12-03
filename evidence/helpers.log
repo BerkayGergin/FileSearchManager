@@ -1,0 +1,13 @@
+test_benchmark (__main__.Helpers.test_benchmark) ... ok
+test_benchmark_mismatch (__main__.Helpers.test_benchmark_mismatch) ... ok
+test_command (__main__.Helpers.test_command) ... ok
+test_csv (__main__.Helpers.test_csv) ... ok
+test_highlight (__main__.Helpers.test_highlight) ... ok
+test_history (__main__.Helpers.test_history) ... ok
+test_preview (__main__.Helpers.test_preview) ... ok
+test_whole (__main__.Helpers.test_whole) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.006s
+
+OK

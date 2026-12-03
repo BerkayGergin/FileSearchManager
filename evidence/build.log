@@ -1,0 +1,8 @@
+-- Configuring done (4.6s)
+-- Generating done (0.0s)
+-- Build files have been written to: /mnt/data/FileSearchManager_V3/build
+[ 50%] Built target search_core
+[ 75%] Building CXX object CMakeFiles/filesearch.dir/src/main.cpp.o
+[ 87%] Built target core_tests
+[100%] Linking CXX executable filesearch
+[100%] Built target filesearch

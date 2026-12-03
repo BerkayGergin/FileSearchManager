@@ -1,388 +1,54 @@
-
 #include "file_scanner.hpp"
 #include "parallel_search.hpp"
-
-#include <algorithm>
-#include <charconv>
 #include <chrono>
-#include <cstdint>
+#include <cmath>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
-#include <limits>
+#include <locale>
 #include <sstream>
-#include <string>
-#include <system_error>
-#include <vector>
-
-// Sayinin gecerli olup olmadigini kontrol eder
-bool parse_number(const std::string& text,
-                  std::uint64_t& number) {
-    auto result = std::from_chars(
-        text.data(),
-        text.data() + text.size(),
-        number
-    );
-
-    return result.ec == std::errc{} &&
-           result.ptr == text.data() + text.size();
+#include <stdexcept>
+using Clock=std::chrono::steady_clock;
+namespace {
+// Replace malformed UTF-8 with U+FFFD, keeping valid UTF-8 and JSON control escapes.
+std::string quote(const std::string& s){
+    std::ostringstream out;out<<'"';
+    for(std::size_t i=0;i<s.size();){unsigned char c=s[i];
+        if(c<128){++i;if(c=='"'||c=='\\')out<<'\\'<<static_cast<char>(c);else if(c<32)out<<"\\u00"<<std::hex<<std::setw(2)<<std::setfill('0')<<static_cast<int>(c)<<std::dec;else out<<static_cast<char>(c);continue;}
+        std::size_t n=c>=0xC2&&c<=0xDF?2:c>=0xE0&&c<=0xEF?3:c>=0xF0&&c<=0xF4?4:0;
+        bool ok=n&&i+n<=s.size();if(ok){for(std::size_t j=1;j<n;++j)if((static_cast<unsigned char>(s[i+j])&0xC0)!=0x80)ok=false;unsigned char b=s[i+1];if((c==0xE0&&b<0xA0)||(c==0xED&&b>=0xA0)||(c==0xF0&&b<0x90)||(c==0xF4&&b>=0x90))ok=false;}
+        if(ok){out<<s.substr(i,n);i+=n;}else{out<<"\\ufffd";++i;}
+    }out<<'"';return out.str();
 }
-
-// JSON icindeki ozel karakterleri guvenli yazar
-void print_json_string(const std::string& text) {
-    const char* hex = "0123456789abcdef";
-
-    std::cout << '"';
-
-    for (unsigned char ch : text) {
-        switch (ch) {
-            case '"':
-                std::cout << "\\\"";
-                break;
-            case '\\':
-                std::cout << "\\\\";
-                break;
-            case '\n':
-                std::cout << "\\n";
-                break;
-            case '\r':
-                std::cout << "\\r";
-                break;
-            case '\t':
-                std::cout << "\\t";
-                break;
-            default:
-                if (ch < 32) {
-                    std::cout << "\\u00"
-                              << hex[ch >> 4]
-                              << hex[ch & 15];
-                } else {
-                    std::cout << static_cast<char>(ch);
-                }
-        }
-    }
-
-    std::cout << '"';
+std::uint64_t digest(const std::vector<Match>& matches){std::uint64_t h=14695981039346656037ULL;auto byte=[&](unsigned char c){h^=c;h*=1099511628211ULL;};auto number=[&](std::uint64_t n){for(int i=0;i<8;++i){byte(static_cast<unsigned char>(n&255));n>>=8;}};auto str=[&](const std::string& s){number(s.size());for(unsigned char c:s)byte(c);};for(const auto& m:matches){str(m.file_path);number(m.line_number);str(m.line_text);}return h;}
+std::size_t integer(const std::string& s){if(s.empty()||s.find_first_not_of("0123456789")!=std::string::npos)throw std::runtime_error("Invalid integer: "+s);std::size_t pos=0;auto v=std::stoull(s,&pos);if(pos!=s.size()||v>static_cast<std::size_t>(-1))throw std::runtime_error("Invalid integer: "+s);return static_cast<std::size_t>(v);}
+double decimal(const std::string& s){std::size_t p=0;double v=std::stod(s,&p);if(p!=s.size()||!std::isfinite(v)||v<0)throw std::runtime_error("Invalid size: "+s);return v;}
+double ms(Clock::time_point a,Clock::time_point b){return std::chrono::duration<double,std::milli>(b-a).count();}
+void usage(){std::cout<<"FileSearchManager V3.0.0\nfilesearch DIRECTORY QUERY THREADS [--recursive] [--extensions .txt,.md] [--filename TEXT] [--min-kb N] [--max-kb N] [--file RELATIVE_PATH] [--schedule static|dynamic] [--operator AND|OR|NOT|CONTAINS] [--second-query TEXT] [--ignore-case] [--whole-word] [--json] [--quiet] [--limit N]\n";}
 }
-
-// JSON cikti fonksiyonu
-void print_json_result(
-    const SearchResult& result,
-    std::size_t discovered,
-    std::uint64_t threads,
-    double scan_ms,
-    double search_ms,
-    double total_ms
-) {
-    std::cout << std::fixed << std::setprecision(3);
-
-    std::cout << "{\n";
-
-    std::cout << "\"files_discovered\":"
-              << discovered << ",\n";
-
-    std::cout << "\"files_scanned\":"
-              << result.files_scanned << ",\n";
-
-    std::cout << "\"matching_lines\":"
-              << result.matches.size() << ",\n";
-
-    std::cout << "\"threads\":"
-              << threads << ",\n";
-
-    std::cout << "\"scan_ms\":"
-              << scan_ms << ",\n";
-
-    std::cout << "\"search_ms\":"
-              << search_ms << ",\n";
-
-    std::cout << "\"total_ms\":"
-              << total_ms << ",\n";
-
-    std::cout << "\"matches\": [\n";
-
-    for (std::size_t i = 0;
-         i < result.matches.size(); ++i) {
-
-        const auto& match = result.matches[i];
-
-        std::cout << "{ \"file_path\":";
-        print_json_string(match.file_path);
-
-        std::cout << ", \"line_number\":"
-                  << match.line_number;
-
-        std::cout << ", \"line_text\":";
-        print_json_string(match.line_text);
-
-        std::cout << "}";
-
-        if (i + 1 < result.matches.size()) {
-            std::cout << ",";
+int main(int argc,char** argv){std::cout.imbue(std::locale::classic());bool json=false;for(int i=4;i<argc;++i)if(std::string(argv[i])=="--json")json=true;
+    try{
+        if(argc==2&&std::string(argv[1])=="--help"){usage();return 0;}if(argc==2&&std::string(argv[1])=="--version"){std::cout<<"3.0.0\n";return 0;}if(argc<4)throw std::runtime_error("Expected DIRECTORY QUERY THREADS; see --help");
+        std::string root=argv[1];SearchOptions search;search.query=argv[2];auto count=integer(argv[3]);ScanOptions scan;Schedule schedule=Schedule::Static;bool quiet=false;std::size_t limit=static_cast<std::size_t>(-1);
+        for(int i=4;i<argc;++i){std::string arg=argv[i];auto val=[&](){if(i+1>=argc)throw std::runtime_error("Missing value for "+arg);return std::string(argv[++i]);};
+            if(arg=="--json")json=true;else if(arg=="--quiet")quiet=true;else if(arg=="--recursive")scan.recursive=true;else if(arg=="--ignore-case")search.ignore_case=true;else if(arg=="--whole-word")search.whole_word=true;
+            else if(arg=="--filename")scan.filename=val();else if(arg=="--min-kb")scan.min_kb=decimal(val());else if(arg=="--max-kb")scan.max_kb=decimal(val());else if(arg=="--file")scan.selected_files.push_back(val());else if(arg=="--limit")limit=integer(val());else if(arg=="--second-query")search.second_query=val();
+            else if(arg=="--extensions"){scan.extensions.clear();std::istringstream parts(val());std::string ext;while(std::getline(parts,ext,',')){if(ext.empty()||ext[0]!='.'||ext.find('/')!=std::string::npos||ext.find('\\')!=std::string::npos)throw std::runtime_error("Invalid extension: "+ext);scan.extensions.push_back(ext);}if(scan.extensions.empty())throw std::runtime_error("Select at least one extension");}
+            else if(arg=="--schedule"){auto v=val();if(v=="static")schedule=Schedule::Static;else if(v=="dynamic")schedule=Schedule::Dynamic;else throw std::runtime_error("Invalid scheduling method");}
+            else if(arg=="--operator"){auto v=val();if(v=="AND")search.op=SearchOperator::And;else if(v=="OR")search.op=SearchOperator::Or;else if(v=="NOT")search.op=SearchOperator::Not;else if(v=="CONTAINS")search.op=SearchOperator::Contains;else throw std::runtime_error("Invalid search operator");}
+            else throw std::runtime_error("Unknown option: "+arg);
         }
-
-        std::cout << "\n";
-    }
-
-    std::cout << "],\n\"errors\": [";
-
-    for (std::size_t i = 0;
-         i < result.errors.size(); ++i) {
-
-        if (i > 0) std::cout << ",";
-
-        print_json_string(result.errors[i]);
-    }
-
-    std::cout << "]\n}\n";
-}
-
-int main(int argc, char* argv[]) {
-
-    if (argc < 4) {
-        std::cerr
-            << "Usage: filesearch DIRECTORY QUERY THREADS [OPTIONS]\n"
-            << "Options:\n"
-            << "  --extensions .txt,.csv,.md\n"
-            << "  --recursive\n"
-            << "  --filename TEXT\n"
-            << "  --min-kb NUMBER\n"
-            << "  --max-kb NUMBER\n"
-            << "  --file RELATIVE_PATH\n"
-            << "  --json\n"
-            << "  --quiet\n";
-
-        return 2;
-    }
-
-    const std::string folder = argv[1];
-    const std::string query = argv[2];
-
-    // Arama ifadesini kontrol et
-    if (query.empty()) {
-        std::cerr << "Error: Empty search query.\n";
-        return 2;
-    }
-
-    // Thread sayisini kontrol et
-    std::uint64_t thread_count = 0;
-
-    if (!parse_number(argv[3], thread_count) ||
-        thread_count < 1 || thread_count > 8) {
-
-        std::cerr << "Error: Invalid thread count.\n";
-        return 2;
-    }
-
-    FileScanOptions options;
-
-    bool json_output = false;
-    bool quiet_output = false;
-
-    // Komut satiri filtreleri
-    for (int i = 4; i < argc; ++i) {
-
-        std::string arg = argv[i];
-
-        if (arg == "--recursive") {
-            options.recursive = true;
-        }
-
-        else if (arg == "--json") {
-            json_output = true;
-        }
-
-        else if (arg == "--quiet") {
-            quiet_output = true;
-        }
-
-        else if (arg == "--extensions") {
-
-            if (++i >= argc) {
-                std::cerr << "Error: Missing extensions.\n";
-                return 2;
-            }
-
-            std::string value = argv[i];
-
-            if (value.empty() || value.back() == ',') {
-                std::cerr << "Error: Invalid extensions.\n";
-                return 2;
-            }
-
-            std::stringstream stream(value);
-            std::string extension;
-            std::vector<std::string> extensions;
-
-            while (std::getline(stream, extension, ',')) {
-
-                if (extension.size() < 2 ||
-                    extension.front() != '.') {
-
-                    std::cerr << "Error: Invalid extension.\n";
-                    return 2;
-                }
-
-                extensions.push_back(extension);
-            }
-
-            options.extensions = extensions;
-        }
-
-        else if (arg == "--filename") {
-
-            if (++i >= argc) {
-                std::cerr << "Error: Missing filename.\n";
-                return 2;
-            }
-
-            options.filename_contains = argv[i];
-        }
-
-        else if (arg == "--file") {
-
-            if (++i >= argc || std::string(argv[i]).empty()) {
-                std::cerr << "Error: Missing file path.\n";
-                return 2;
-            }
-
-            options.selected_relative_paths.push_back(argv[i]);
-        }
-
-        else if (arg == "--min-kb" ||
-                 arg == "--max-kb") {
-
-            if (++i >= argc) {
-                std::cerr << "Error: Missing file size.\n";
-                return 2;
-            }
-
-            std::uint64_t size = 0;
-
-            if (!parse_number(argv[i], size) ||
-                size > std::numeric_limits<
-                    std::uintmax_t>::max() / 1024) {
-
-                std::cerr << "Error: Invalid file size.\n";
-                return 2;
-            }
-
-            if (arg == "--min-kb") {
-                options.min_size_bytes = size * 1024;
-            } else {
-                options.max_size_bytes = size * 1024;
-            }
-        }
-
-        else {
-            std::cerr << "Error: Unknown option: "
-                      << arg << '\n';
-            return 2;
-        }
-    }
-
-    if (options.min_size_bytes >
-        options.max_size_bytes) {
-
-        std::cerr << "Error: Invalid size range.\n";
-        return 2;
-    }
-
-    using Clock = std::chrono::steady_clock;
-
-    auto start = Clock::now();
-
-    // BERKAY: Dosya tarama
-    FileListResult file_list = list_files(
-        folder, options
-    );
-
-    auto after_scan = Clock::now();
-
-    SearchResult result;
-
-    if (!file_list.errors.empty()) {
-        result.errors = file_list.errors;
-    } else {
-
-        // UMUT: Paralel arama
-        // ZEHRA: Tek dosyada arama
-        result = parallel_search(
-            file_list.files,
-            query,
-            static_cast<std::size_t>(thread_count)
-        );
-    }
-
-    auto after_search = Clock::now();
-
-    // Sonuclari dosya ve satir numarasina gore sirala
-    std::sort(
-        result.matches.begin(),
-        result.matches.end(),
-        [](const Match& a, const Match& b) {
-            if (a.file_path != b.file_path)
-                return a.file_path < b.file_path;
-
-            return a.line_number < b.line_number;
-        }
-    );
-
-    auto after_sort = Clock::now();
-
-    auto to_ms = [](auto first, auto second) {
-        return std::chrono::duration<double, std::milli>(
-            second - first
-        ).count();
-    };
-
-    double scan_ms = to_ms(start, after_scan);
-    double search_ms = to_ms(after_scan, after_search);
-    double total_ms = to_ms(start, after_sort);
-
-    // Arayuz icin JSON cikti
-    if (json_output) {
-
-        print_json_result(
-            result,
-            file_list.files.size(),
-            thread_count,
-            scan_ms,
-            search_ms,
-            total_ms
-        );
-    }
-
-    // Normal terminal ciktisi
-    else {
-
-        if (!quiet_output) {
-            for (const auto& match : result.matches) {
-
-                std::cout << match.file_path << ":"
-                          << match.line_number << ": "
-                          << match.line_text << '\n';
-            }
-        }
-
-        for (const auto& error : result.errors) {
-            std::cerr << "Error: " << error << '\n';
-        }
-
-        std::cout << "\nFiles scanned: "
-                  << result.files_scanned
-                  << "\nMatching lines: "
-                  << result.matches.size()
-                  << "\nThreads: "
-                  << thread_count << '\n';
-
-        std::cout << std::fixed << std::setprecision(3);
-
-        std::cout << "\n--- Performance Metrics ---\n"
-                  << "Scan time: " << scan_ms << " ms\n"
-                  << "Search time: " << search_ms << " ms\n"
-                  << "Total processing time: "
-                  << total_ms << " ms\n";
-    }
-
-    return result.errors.empty() ? 0 : 1;
+        if(count<1||count>8)throw std::runtime_error("Thread count must be 1-8");
+        if(!valid_query(search))throw std::runtime_error("Query must not be empty; Boolean mode requires a second query");
+        if(scan.max_kb>0&&scan.min_kb>scan.max_kb)throw std::runtime_error("Minimum size exceeds maximum");
+        if(!std::filesystem::is_directory(root))throw std::runtime_error("Invalid directory: "+root);
+        auto a=Clock::now();auto files=list_files(root,scan);auto b=Clock::now();auto r=parallel_search(files.files,search,count,schedule);auto c=Clock::now();sort_matches(r.matches);auto d=Clock::now();auto hash=digest(r.matches);auto errors=std::move(files.errors);errors.insert(errors.end(),r.errors.begin(),r.errors.end());auto shown=quiet?std::size_t{0}:std::min(limit,r.matches.size());
+        std::cout<<std::fixed<<std::setprecision(6);
+        if(json){std::cout<<"{\"version\":\"3.0.0\",\"files_discovered\":"<<files.files.size()<<",\"files_scanned\":"<<r.files_scanned<<",\"matching_lines\":"<<r.matches.size()<<",\"match_count\":"<<r.matches.size()<<",\"threads\":"<<count<<",\"thread_count\":"<<count<<",\"scheduling\":"<<quote(schedule==Schedule::Static?"static":"dynamic")<<",\"bytes_read\":"<<r.bytes_read<<",\"scan_ms\":"<<ms(a,b)<<",\"search_ms\":"<<ms(b,c)<<",\"total_ms\":"<<ms(a,d)<<",\"result_digest\":"<<quote(std::to_string(hash))<<",\"returned_matches\":"<<shown<<",\"truncated\":"<<(shown<r.matches.size()?"true":"false")<<",\"matches\":[";
+            for(std::size_t i=0;i<shown;++i){if(i)std::cout<<',';auto& m=r.matches[i];std::cout<<"{\"file_path\":"<<quote(m.file_path)<<",\"line_number\":"<<m.line_number<<",\"line_text\":"<<quote(m.line_text)<<'}';}
+            std::cout<<"],\"workers\":[";for(std::size_t i=0;i<r.workers.size();++i){if(i)std::cout<<',';auto& w=r.workers[i];std::cout<<"{\"worker_id\":"<<w.worker_id<<",\"files_attempted\":"<<w.files_attempted<<",\"files_scanned\":"<<w.files_scanned<<",\"match_count\":"<<w.match_count<<",\"error_count\":"<<w.error_count<<",\"bytes_read\":"<<w.bytes_read<<",\"elapsed_ms\":"<<w.elapsed_ms<<'}';}
+            std::cout<<"],\"errors\":[";for(std::size_t i=0;i<errors.size();++i){if(i)std::cout<<',';std::cout<<quote(errors[i]);}std::cout<<"]}\n";
+        }else{for(std::size_t i=0;i<shown;++i){auto& m=r.matches[i];std::cout<<m.file_path<<':'<<m.line_number<<": "<<m.line_text<<'\n';}std::cout<<"Files scanned: "<<r.files_scanned<<"\nMatching lines: "<<r.matches.size()<<"\nThreads: "<<count<<" ("<<(schedule==Schedule::Static?"static":"dynamic")<<")\nScan: "<<ms(a,b)<<" ms\nSearch: "<<ms(b,c)<<" ms\nTotal: "<<ms(a,d)<<" ms\n";for(auto& e:errors)std::cerr<<e<<'\n';}
+        return errors.empty()?0:2;
+    }catch(const std::exception& e){if(json)std::cout<<"{\"errors\":["<<quote(e.what())<<"]}\n";else std::cerr<<"Error: "<<e.what()<<'\n';return 1;}
 }
