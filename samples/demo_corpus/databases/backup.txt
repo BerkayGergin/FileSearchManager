@@ -1,0 +1,5 @@
+Backup
+This synthetic teaching note introduces backup.
+Record assumptions before conducting an experiment.
+Use reproducible inputs and document observed behavior.
+Review the result and compare with the expected outcome.

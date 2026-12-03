@@ -1,0 +1,7 @@
+Input Validation
+This synthetic teaching note introduces input validation.
+Record assumptions before conducting an experiment.
+Use reproducible inputs and document observed behavior.
+database consistency requires careful transaction design.
+error handling should provide clear diagnostics.
+Review the result and compare with the expected outcome.

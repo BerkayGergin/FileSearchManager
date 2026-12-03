@@ -1,0 +1,7 @@
+Integrity Checks
+This synthetic teaching note introduces integrity checks.
+Record assumptions before conducting an experiment.
+Use reproducible inputs and document observed behavior.
+database consistency requires careful transaction design.
+error handling should provide clear diagnostics.
+Review the result and compare with the expected outcome.

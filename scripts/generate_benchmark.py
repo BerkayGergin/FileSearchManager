@@ -1,56 +1,38 @@
-
+#!/usr/bin/env python3
+"""Deterministic synthetic benchmark; never overwrite unrelated files."""
 from pathlib import Path
 import argparse
+ROOT = Path(__file__).resolve().parents[1]
 
-parser = argparse.ArgumentParser(
-    description="Generate FileSearch benchmark data"
-)
+def generate(folder, sizes):
+    folder.mkdir(parents=True, exist_ok=True)
+    expected = {f'bench_{i:03}.txt' for i in range(len(sizes))}
+    unexpected = [p.name for p in folder.iterdir() if p.name not in expected]
+    if unexpected:
+        raise RuntimeError(f'Unexpected entries in {folder}; choose a clean directory: {unexpected[:5]}')
+    for i, size in enumerate(sizes):
+        path = folder / f'bench_{i:03}.txt'
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise RuntimeError(f'Not a regular file: {path}')
+        with path.open('w', encoding='utf-8', newline='\n') as f:
+            for n in range(1, size+1):
+                if n % 100 == 0:
+                    text = 'memory management and shared resources'
+                elif n % 250 == 0:
+                    text = 'Memory allocation and page tables'
+                else:
+                    text = 'CPU scheduling and threads in operating systems'
+                f.write(f'{i:03}:{n:06} {text}\n')
+    print(f'{folder}: {len(sizes)} files, {sum(sizes):,} lines, {sum(n//100 for n in sizes):,} lowercase memory matches')
 
-parser.add_argument("--files", type=int, default=100)
-parser.add_argument("--lines", type=int, default=2000)
-parser.add_argument("--output", default="benchmark_data")
-
-args = parser.parse_args()
-
-if args.files < 1 or args.lines < 1:
-    parser.error("Files and lines must be positive.")
-
-folder = Path(args.output)
-
-# Prevent accidental overwriting of existing files.
-if folder.exists() and any(folder.iterdir()):
-    raise SystemExit(
-        f"Folder '{folder}' is not empty. "
-        "Use a new output folder."
-    )
-
-folder.mkdir(parents=True, exist_ok=True)
-
-for file_number in range(1, args.files + 1):
-
-    file_path = folder / f"file_{file_number:03d}.txt"
-
-    with file_path.open("w", encoding="utf-8") as file:
-
-        for line_number in range(1, args.lines + 1):
-
-            if line_number % 100 == 0:
-                text = "memory management in operating systems"
-
-            elif line_number % 250 == 0:
-                text = "Memory architecture notes"
-
-            else:
-                text = "CPU scheduling, threads and file systems"
-
-            file.write(
-                f"Line {line_number}: {text}\n"
-            )
-
-print("Benchmark dataset created successfully!")
-print(f"Files created: {args.files}")
-print(f"Total lines: {args.files * args.lines}")
-print(
-    f"Expected 'memory' matches: "
-    f"{args.files * (args.lines // 100)}"
-)
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--dataset', choices=['large','uneven','all'], default='all')
+    args = p.parse_args()
+    if args.dataset in ('large','all'):
+        generate(ROOT/'benchmark_data', [2000]*100)
+    if args.dataset in ('uneven','all'):
+        # 10 heavy files all map to worker 0 for 2/4/8-way round-robin.
+        heavy = set(range(0,80,8))
+        generate(ROOT/'benchmark_uneven', [91000 if i in heavy else 1000 for i in range(100)])
+if __name__ == '__main__': main()

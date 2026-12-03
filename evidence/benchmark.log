@@ -1,0 +1,32 @@
+
+small: 53 files, 15 matches; exact equality passed for 8 configurations
+static  1 thread(s):    0.3315 ms | 1.00x | PASS (digest)
+static  2 thread(s):    0.4430 ms | 0.75x | PASS (digest)
+static  4 thread(s):    0.4047 ms | 0.82x | PASS (digest)
+static  8 thread(s):    0.7334 ms | 0.45x | PASS (digest)
+dynamic 1 thread(s):    0.3693 ms | 1.00x | PASS (digest)
+dynamic 2 thread(s):    0.3713 ms | 0.99x | PASS (digest)
+dynamic 4 thread(s):    0.4668 ms | 0.79x | PASS (digest)
+dynamic 8 thread(s):    0.8095 ms | 0.46x | PASS (digest)
+
+large: 100 files, 2000 matches; exact equality passed for 8 configurations
+static  1 thread(s):    8.3640 ms | 1.00x | PASS (digest)
+static  2 thread(s):    4.1628 ms | 2.01x | PASS (digest)
+static  4 thread(s):    3.2481 ms | 2.58x | PASS (digest)
+static  8 thread(s):    3.6507 ms | 2.29x | PASS (digest)
+dynamic 1 thread(s):    7.5162 ms | 1.00x | PASS (digest)
+dynamic 2 thread(s):    4.0255 ms | 1.87x | PASS (digest)
+dynamic 4 thread(s):    2.7785 ms | 2.71x | PASS (digest)
+dynamic 8 thread(s):    3.2502 ms | 2.31x | PASS (digest)
+
+uneven: 100 files, 10000 matches; exact equality passed for 8 configurations
+static  1 thread(s):   38.2600 ms | 1.00x | PASS (digest)
+static  2 thread(s):   35.7719 ms | 1.07x | PASS (digest)
+static  4 thread(s):   34.5835 ms | 1.11x | PASS (digest)
+static  8 thread(s):   34.6312 ms | 1.10x | PASS (digest)
+dynamic 1 thread(s):   36.2174 ms | 1.00x | PASS (digest)
+dynamic 2 thread(s):   27.9736 ms | 1.29x | PASS (digest)
+dynamic 4 thread(s):   13.6107 ms | 2.66x | PASS (digest)
+dynamic 8 thread(s):   13.1872 ms | 2.75x | PASS (digest)
+
+120 measured runs; results in evidence

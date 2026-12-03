@@ -1,0 +1,7 @@
+Sql Joins
+This synthetic teaching note introduces SQL joins.
+Record assumptions before conducting an experiment.
+Use reproducible inputs and document observed behavior.
+network reliability depends on measured latency and correct configuration.
+thread synchronization protects shared results.
+Review the result and compare with the expected outcome.

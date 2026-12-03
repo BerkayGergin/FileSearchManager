@@ -1,0 +1,26 @@
+test_and (__main__.Integration.test_and) ... ok
+test_blank_query (__main__.Integration.test_blank_query) ... ok
+test_default (__main__.Integration.test_default) ... ok
+test_equal_full_results (__main__.Integration.test_equal_full_results) ... ok
+test_extensions (__main__.Integration.test_extensions) ... ok
+test_filename (__main__.Integration.test_filename) ... ok
+test_ignore_case (__main__.Integration.test_ignore_case) ... ok
+test_invalid_root (__main__.Integration.test_invalid_root) ... ok
+test_invalid_schedule (__main__.Integration.test_invalid_schedule) ... ok
+test_invalid_sizes (__main__.Integration.test_invalid_sizes) ... ok
+test_invalid_thread (__main__.Integration.test_invalid_thread) ... ok
+test_limit_digest (__main__.Integration.test_limit_digest) ... ok
+test_missing_second (__main__.Integration.test_missing_second) ... ok
+test_not (__main__.Integration.test_not) ... ok
+test_or (__main__.Integration.test_or) ... ok
+test_recursive (__main__.Integration.test_recursive) ... ok
+test_selected (__main__.Integration.test_selected) ... ok
+test_selected_escape (__main__.Integration.test_selected_escape) ... ok
+test_size (__main__.Integration.test_size) ... ok
+test_symlink (__main__.Integration.test_symlink) ... ok
+test_zero_results (__main__.Integration.test_zero_results) ... ok
+
+----------------------------------------------------------------------
+Ran 21 tests in 0.073s
+
+OK
